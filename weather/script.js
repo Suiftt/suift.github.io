@@ -14,6 +14,8 @@ const windValEl = document.getElementById("wind-val");
 const precipValEl = document.getElementById("precip-val");
 const hourlyGridEl = document.getElementById("hourly-grid");
 
+const SAVED_LOCATION_KEY = "weather_exact_location_v1";
+
 const defaultLocation = {
   name: "New Washington, Aklan, Western Visayas",
   lat: 11.6443,
@@ -270,6 +272,7 @@ function renderSuggestions(places) {
       closeSuggestions();
       cityInput.value = label;
       cityInput.blur();
+      saveExactLocation(place.latitude, place.longitude, label);
       fetchWeather(place.latitude, place.longitude, label);
     });
 
@@ -512,6 +515,136 @@ async function getPlaceName(lat, lon) {
   }
 }
 
+function saveExactLocation(lat, lon, label) {
+  try {
+    localStorage.setItem(
+      SAVED_LOCATION_KEY,
+      JSON.stringify({ lat, lon, label })
+    );
+  } catch {}
+}
+
+function getSavedExactLocation() {
+  try {
+    const raw = localStorage.getItem(SAVED_LOCATION_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    if (
+      typeof parsed.lat === "number" &&
+      typeof parsed.lon === "number" &&
+      parsed.label
+    ) {
+      return parsed;
+    }
+  } catch {}
+  return null;
+}
+
+function getPositionOnce(options) {
+  return new Promise((resolve, reject) => {
+    navigator.geolocation.getCurrentPosition(resolve, reject, options);
+  });
+}
+
+function watchPositionBrief(options, maxWaitMs = 7500) {
+  return new Promise((resolve, reject) => {
+    if (!("watchPosition" in navigator)) {
+      reject(new Error("watchPosition not supported"));
+      return;
+    }
+
+    let settled = false;
+    let watchId = null;
+
+    const cleanup = () => {
+      if (watchId !== null) {
+        navigator.geolocation.clearWatch(watchId);
+        watchId = null;
+      }
+      clearTimeout(timer);
+    };
+
+    const timer = setTimeout(() => {
+      if (!settled) {
+        settled = true;
+        cleanup();
+        reject({ code: 3, message: "Watch position timed out" });
+      }
+    }, maxWaitMs);
+
+    watchId = navigator.geolocation.watchPosition(
+      (pos) => {
+        if (!settled) {
+          settled = true;
+          cleanup();
+          resolve(pos);
+        }
+      },
+      (err) => {
+        if (!settled && err.code === err.PERMISSION_DENIED) {
+          settled = true;
+          cleanup();
+          reject(err);
+        }
+      },
+      options
+    );
+  });
+}
+
+async function resolveBrowserCoordinates() {
+  try {
+    return await getPositionOnce({
+      enableHighAccuracy: false,
+      timeout: 6000,
+      maximumAge: 600000,
+    });
+  } catch (err) {
+    if (err && err.code === 1) {
+      throw err;
+    }
+  }
+
+  return await watchPositionBrief(
+    {
+      enableHighAccuracy: false,
+      timeout: 7000,
+      maximumAge: 600000,
+    },
+    7500
+  );
+}
+
+async function fallbackToSavedOrIp(previousCity, previousDesc) {
+  const saved = getSavedExactLocation();
+  if (saved) {
+    cityInput.value = saved.label;
+    await fetchWeather(saved.lat, saved.lon, saved.label);
+    return;
+  }
+
+  try {
+    const res = await fetch("https://ipapi.co/json/");
+    if (!res.ok) throw new Error("IP lookup failed");
+    const data = await res.json();
+    if (!data.latitude || !data.longitude) throw new Error("No IP coordinates");
+
+    const label =
+      [data.city, data.region, data.country_name].filter(Boolean).join(", ") ||
+      "Approximate Location";
+
+    const approxLabel = `${label} (Approx.)`;
+    cityInput.value = approxLabel;
+    await fetchWeather(Number(data.latitude), Number(data.longitude), approxLabel);
+    advisoryTextEl.textContent = `Approximate network location — search your exact town above. ${advisoryTextEl.textContent}`;
+  } catch {
+    cityInput.value = previousCity;
+    weatherDescEl.textContent = previousDesc;
+    advisoryTextEl.textContent =
+      "Could not detect exact location on this desktop browser. Search your town above to save it.";
+  }
+}
+
 cityInput.addEventListener("focus", async () => {
   cityInput.select();
   const nearby = await fetchNearbyPlaces(activeCoords.lat, activeCoords.lon);
@@ -541,50 +674,69 @@ cityInput.addEventListener("blur", () => {
   setTimeout(closeSuggestions, 150);
 });
 
-searchForm.addEventListener("submit", (e) => {
+searchForm.addEventListener("submit", async (e) => {
   e.preventDefault();
-  searchCity(cityInput.value);
+  const query = cityInput.value.trim();
   cityInput.blur();
+  await searchCity(query);
+  if (cityInput.value && !cityInput.value.includes("(Approx.)")) {
+    saveExactLocation(activeCoords.lat, activeCoords.lon, cityInput.value);
+  }
 });
 
 geoBtn.addEventListener("click", () => {
   const previousCity = cityInput.value;
+  const previousDesc = weatherDescEl.textContent;
   closeSuggestions();
-  cityInput.value = "Detecting location...";
-  weatherDescEl.textContent = "Locating...";
 
   if (!navigator.geolocation) {
-    cityInput.value = previousCity;
-    weatherDescEl.textContent = "Not supported";
-    advisoryTextEl.textContent = "Your browser does not support GPS location.";
+    fallbackToSavedOrIp(previousCity, previousDesc);
     return;
   }
 
-  navigator.geolocation.getCurrentPosition(
-    async (position) => {
+  const isSecure =
+    window.isSecureContext ||
+    location.hostname === "localhost" ||
+    location.hostname === "127.0.0.1";
+
+  if (!isSecure) {
+    weatherDescEl.textContent = previousDesc;
+    advisoryTextEl.textContent =
+      "Location access requires HTTPS (or localhost) on mobile and desktop browsers.";
+    return;
+  }
+
+  geoBtn.disabled = true;
+  cityInput.value = "Detecting location...";
+  weatherDescEl.textContent = "Locating...";
+
+  resolveBrowserCoordinates()
+    .then(async (position) => {
       const { latitude, longitude } = position.coords;
       const placeName = await getPlaceName(latitude, longitude);
       cityInput.value = placeName;
+      saveExactLocation(latitude, longitude, placeName);
       await fetchWeather(latitude, longitude, placeName);
-    },
-    (error) => {
-      cityInput.value = previousCity;
-      weatherDescEl.textContent = "Location unavailable";
-
-      if (error.code === error.PERMISSION_DENIED) {
+    })
+    .catch(async (error) => {
+      if (error && error.code === 1) {
+        cityInput.value = previousCity;
+        weatherDescEl.textContent = previousDesc;
         advisoryTextEl.textContent =
-          "Allow location permission in your browser address bar, then try again.";
-      } else {
-        advisoryTextEl.textContent =
-          "Turn on 'Let desktop apps access your location' in Windows Settings, or search your town above.";
+          "Location permission was blocked. Enable it in your browser settings, or search your town above.";
+        return;
       }
-    },
-    {
-      enableHighAccuracy: true,
-      timeout: 12000,
-      maximumAge: 0,
-    }
-  );
+
+      await fallbackToSavedOrIp(previousCity, previousDesc);
+    })
+    .finally(() => {
+      geoBtn.disabled = false;
+    });
 });
 
-fetchWeather(defaultLocation.lat, defaultLocation.lon, defaultLocation.name);
+const initialSaved = getSavedExactLocation();
+if (initialSaved) {
+  fetchWeather(initialSaved.lat, initialSaved.lon, initialSaved.label);
+} else {
+  fetchWeather(defaultLocation.lat, defaultLocation.lon, defaultLocation.name);
+}
