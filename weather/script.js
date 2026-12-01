@@ -14,17 +14,17 @@ const windValEl = document.getElementById("wind-val");
 const precipValEl = document.getElementById("precip-val");
 const hourlyGridEl = document.getElementById("hourly-grid");
 
-const SAVED_LOCATION_KEY = "weather_exact_location_v1";
+const SAVED_LOCATION_KEY = "weather_exact_location_v2";
 
-const defaultLocation = {
-  name: "New Washington, Aklan, Western Visayas",
-  lat: 11.6443,
-  lon: 122.4336,
+const fallbackLocation = {
+  name: "Manila, Metro Manila, Philippines",
+  lat: 14.5995,
+  lon: 120.9842,
 };
 
 let activeCoords = {
-  lat: defaultLocation.lat,
-  lon: defaultLocation.lon,
+  lat: fallbackLocation.lat,
+  lon: fallbackLocation.lon,
 };
 
 let debounceTimer = null;
@@ -438,7 +438,6 @@ async function fetchWeather(lat, lon, displayName) {
   weatherDescEl.textContent = "Updating...";
 
   try {
-    // Multi-model blend (best_match + ECMWF IFS + NOAA GFS + DWD ICON) avoids single-model coastal humidity/rain saturation
     const url = `https://api.open-meteo.com/v1/forecast?latitude=${lat}&longitude=${lon}&current=temperature_2m,apparent_temperature,relative_humidity_2m,precipitation,weather_code,wind_speed_10m&hourly=temperature_2m,precipitation_probability,precipitation,weather_code&models=best_match,ecmwf_ifs,gfs_seamless,icon_seamless&cell_selection=land&forecast_hours=8&timezone=auto`;
     const response = await fetch(url);
 
@@ -455,15 +454,17 @@ async function fetchWeather(lat, lon, displayName) {
     const primaryCode = current.weather_code_best_match ?? current.weather_code;
     const primaryWind = current.wind_speed_10m_best_match ?? current.wind_speed_10m;
 
-    // Blend humidity and precipitation across models so coastal cells don't stick at 98-100%
-    const blendedHumidity =
-      getAverageFromKeys(current, "relative_humidity_2m", 85);
+    // Blend humidity across models and gently trim tropical boundary-layer over-saturation (>85%)
+    const rawBlendedHumidity = getAverageFromKeys(current, "relative_humidity_2m", 85);
+    const calibratedHumidity =
+      rawBlendedHumidity > 85
+        ? 85 + (rawBlendedHumidity - 85) * 0.55
+        : rawBlendedHumidity;
 
     const hourlyBlendedPrecip = Array.from({ length: 8 }, (_, i) => {
       const avgProb = getHourlyAverageAt(hourly, "precipitation_probability", i, 0);
       const avgMm = getHourlyAverageAt(hourly, "precipitation", i, 0);
 
-      // Dampen binary 100% spikes when model rain volume is trace/light (< 0.5 mm/h)
       if (avgProb >= 90 && avgMm < 0.2) return Math.round(avgProb * 0.45);
       if (avgProb >= 80 && avgMm < 0.6) return Math.round(avgProb * 0.65);
       return Math.round(avgProb);
@@ -471,7 +472,7 @@ async function fetchWeather(lat, lon, displayName) {
 
     const temp = Math.round(primaryTemp);
     const feelsLike = Math.round(primaryFeels);
-    const humidity = Math.round(blendedHumidity);
+    const humidity = Math.round(calibratedHumidity);
     const wind = Math.round(primaryWind);
 
     const currentPrecip = hourlyBlendedPrecip[0] ?? 0;
@@ -479,10 +480,8 @@ async function fetchWeather(lat, lon, displayName) {
 
     const normalizedHourly = {
       time: hourly.time,
-      temperature_2m:
-        hourly.temperature_2m_best_match || hourly.temperature_2m,
-      weather_code:
-        hourly.weather_code_best_match || hourly.weather_code,
+      temperature_2m: hourly.temperature_2m_best_match || hourly.temperature_2m,
+      weather_code: hourly.weather_code_best_match || hourly.weather_code,
     };
 
     const { label } = getWeatherInfo(primaryCode);
@@ -674,6 +673,23 @@ async function resolveBrowserCoordinates() {
   );
 }
 
+async function fetchIpLocation() {
+  const res = await fetch("https://ipapi.co/json/");
+  if (!res.ok) throw new Error("IP lookup failed");
+  const data = await res.json();
+  if (!data.latitude || !data.longitude) throw new Error("No IP coordinates");
+
+  const label =
+    [data.city, data.region, data.country_name].filter(Boolean).join(", ") ||
+    fallbackLocation.name;
+
+  return {
+    lat: Number(data.latitude),
+    lon: Number(data.longitude),
+    label,
+  };
+}
+
 async function fallbackToSavedOrIp(previousCity, previousDesc) {
   const saved = getSavedExactLocation();
   if (saved) {
@@ -683,24 +699,20 @@ async function fallbackToSavedOrIp(previousCity, previousDesc) {
   }
 
   try {
-    const res = await fetch("https://ipapi.co/json/");
-    if (!res.ok) throw new Error("IP lookup failed");
-    const data = await res.json();
-    if (!data.latitude || !data.longitude) throw new Error("No IP coordinates");
-
-    const label =
-      [data.city, data.region, data.country_name].filter(Boolean).join(", ") ||
-      "Approximate Location";
-
-    const approxLabel = `${label} (Approx.)`;
+    const ipLoc = await fetchIpLocation();
+    const approxLabel = `${ipLoc.label} (Approx.)`;
     cityInput.value = approxLabel;
-    await fetchWeather(Number(data.latitude), Number(data.longitude), approxLabel);
+    await fetchWeather(ipLoc.lat, ipLoc.lon, approxLabel);
     advisoryTextEl.textContent = `Approximate network location — search your exact town above. ${advisoryTextEl.textContent}`;
   } catch {
-    cityInput.value = previousCity;
-    weatherDescEl.textContent = previousDesc;
+    if (previousCity && previousCity !== "Detecting location...") {
+      cityInput.value = previousCity;
+      weatherDescEl.textContent = previousDesc;
+    } else {
+      await fetchWeather(fallbackLocation.lat, fallbackLocation.lon, fallbackLocation.name);
+    }
     advisoryTextEl.textContent =
-      "Could not detect exact location on this desktop browser. Search your town above to save it.";
+      "Could not detect exact location automatically. Search your town above or tap Use My Location.";
   }
 }
 
@@ -793,9 +805,32 @@ geoBtn.addEventListener("click", () => {
     });
 });
 
-const initialSaved = getSavedExactLocation();
-if (initialSaved) {
-  fetchWeather(initialSaved.lat, initialSaved.lon, initialSaved.label);
-} else {
-  fetchWeather(defaultLocation.lat, defaultLocation.lon, defaultLocation.name);
+async function initApp() {
+  cityInput.value = "Detecting location...";
+  weatherDescEl.textContent = "Locating...";
+
+  const isSecure =
+    window.isSecureContext ||
+    location.hostname === "localhost" ||
+    location.hostname === "127.0.0.1";
+
+  if (navigator.geolocation && isSecure) {
+    try {
+      const position = await getPositionOnce({
+        enableHighAccuracy: false,
+        timeout: 4500,
+        maximumAge: 300000,
+      });
+      const { latitude, longitude } = position.coords;
+      const placeName = await getPlaceName(latitude, longitude);
+      saveExactLocation(latitude, longitude, placeName);
+      await fetchWeather(latitude, longitude, placeName);
+      return;
+    } catch {
+    }
+  }
+
+  await fallbackToSavedOrIp("", "");
 }
+
+initApp();
