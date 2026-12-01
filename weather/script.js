@@ -82,6 +82,13 @@ function getDistanceKm(lat1, lon1, lat2, lon2) {
   return R * c;
 }
 
+function cleanAdminName(value) {
+  return (value || "")
+    .replace(/^Province of\s+/i, "")
+    .replace(/\s+Town$/i, "")
+    .trim();
+}
+
 function getWeatherInfo(code) {
   if (code === 0) {
     return { label: "Clear Sky", icon: icons.clear };
@@ -105,7 +112,7 @@ function getCommuteAdvisory(precipChance, windSpeed, feelsLike, code) {
   if (code >= 95) {
     return "Thunderstorm alert — delay travel if possible and avoid open routes.";
   }
-  if (precipChance >= 50 || (code >= 51 && code <= 82)) {
+  if (precipChance >= 55 || (code >= 51 && code <= 82)) {
     return "Pack an umbrella — rain is likely during commute hours.";
   }
   if (windSpeed >= 30) {
@@ -220,9 +227,9 @@ function renderWeatherEffects(code, temp) {
 }
 
 function formatPlaceDisplay(place) {
-  const cleanName = place.name.replace(/\s+Town$/i, "").trim();
-  const province = place.admin2;
-  const region = place.admin1;
+  const cleanName = cleanAdminName(place.name);
+  const province = cleanAdminName(place.admin2);
+  const region = cleanAdminName(place.admin1);
 
   if (province && region && province !== region) {
     return `${cleanName}, ${province}, ${region}`;
@@ -293,7 +300,7 @@ function sortByProximity(results) {
   const seen = new Set();
   return results
     .filter((item) => {
-      const key = `${item.name.replace(/\s+Town$/i, "")}-${item.admin2 || item.admin1 || item.country}`;
+      const key = `${cleanAdminName(item.name)}-${cleanAdminName(item.admin2) || cleanAdminName(item.admin1) || item.country}`;
       if (seen.has(key)) return false;
       seen.add(key);
       return true;
@@ -371,17 +378,17 @@ async function fetchNearbyPlaces(lat, lon) {
       const data = await res.json();
       const admin = data.localityInfo?.administrative || [];
 
-      const municipality = (
+      const municipality = cleanAdminName(
         admin.find((item) => item.adminLevel === 6)?.name ||
-        data.city ||
-        data.locality ||
-        ""
-      )
-        .replace(/\s+Town$/i, "")
-        .trim();
+          data.city ||
+          data.locality ||
+          ""
+      );
 
-      const province = admin.find((item) => item.adminLevel === 4)?.name || "";
-      const region = data.principalSubdivision || "";
+      const province = cleanAdminName(
+        admin.find((item) => item.adminLevel === 4)?.name || ""
+      );
+      const region = cleanAdminName(data.principalSubdivision || "");
 
       if (municipality && !seen.has(municipality)) {
         seen.add(municipality);
@@ -404,12 +411,35 @@ async function fetchNearbyPlaces(lat, lon) {
   );
 }
 
+function getAverageFromKeys(obj, prefix, fallback = null) {
+  const values = Object.keys(obj)
+    .filter((key) => key === prefix || key.startsWith(`${prefix}_`))
+    .map((key) => obj[key])
+    .filter((val) => typeof val === "number" && !Number.isNaN(val));
+
+  if (values.length === 0) return fallback;
+  const sum = values.reduce((acc, v) => acc + v, 0);
+  return sum / values.length;
+}
+
+function getHourlyAverageAt(hourly, prefix, index, fallback = 0) {
+  const values = Object.keys(hourly)
+    .filter((key) => key === prefix || key.startsWith(`${prefix}_`))
+    .map((key) => hourly[key]?.[index])
+    .filter((val) => typeof val === "number" && !Number.isNaN(val));
+
+  if (values.length === 0) return fallback;
+  const sum = values.reduce((acc, v) => acc + v, 0);
+  return sum / values.length;
+}
+
 async function fetchWeather(lat, lon, displayName) {
   activeCoords = { lat, lon };
   weatherDescEl.textContent = "Updating...";
 
   try {
-    const url = `https://api.open-meteo.com/v1/forecast?latitude=${lat}&longitude=${lon}&current=temperature_2m,apparent_temperature,relative_humidity_2m,weather_code,wind_speed_10m&hourly=temperature_2m,precipitation_probability,weather_code&forecast_hours=8&timezone=auto`;
+    // Multi-model blend (best_match + ECMWF IFS + NOAA GFS + DWD ICON) avoids single-model coastal humidity/rain saturation
+    const url = `https://api.open-meteo.com/v1/forecast?latitude=${lat}&longitude=${lon}&current=temperature_2m,apparent_temperature,relative_humidity_2m,precipitation,weather_code,wind_speed_10m&hourly=temperature_2m,precipitation_probability,precipitation,weather_code&models=best_match,ecmwf_ifs,gfs_seamless,icon_seamless&cell_selection=land&forecast_hours=8&timezone=auto`;
     const response = await fetch(url);
 
     if (!response.ok) {
@@ -420,13 +450,42 @@ async function fetchWeather(lat, lon, displayName) {
     const current = data.current;
     const hourly = data.hourly;
 
-    const temp = Math.round(current.temperature_2m);
-    const feelsLike = Math.round(current.apparent_temperature);
-    const humidity = Math.round(current.relative_humidity_2m);
-    const wind = Math.round(current.wind_speed_10m);
-    const peakPrecip = Math.max(...hourly.precipitation_probability.slice(0, 8));
+    const primaryTemp = current.temperature_2m_best_match ?? current.temperature_2m;
+    const primaryFeels = current.apparent_temperature_best_match ?? current.apparent_temperature;
+    const primaryCode = current.weather_code_best_match ?? current.weather_code;
+    const primaryWind = current.wind_speed_10m_best_match ?? current.wind_speed_10m;
 
-    const { label } = getWeatherInfo(current.weather_code);
+    // Blend humidity and precipitation across models so coastal cells don't stick at 98-100%
+    const blendedHumidity =
+      getAverageFromKeys(current, "relative_humidity_2m", 85);
+
+    const hourlyBlendedPrecip = Array.from({ length: 8 }, (_, i) => {
+      const avgProb = getHourlyAverageAt(hourly, "precipitation_probability", i, 0);
+      const avgMm = getHourlyAverageAt(hourly, "precipitation", i, 0);
+
+      // Dampen binary 100% spikes when model rain volume is trace/light (< 0.5 mm/h)
+      if (avgProb >= 90 && avgMm < 0.2) return Math.round(avgProb * 0.45);
+      if (avgProb >= 80 && avgMm < 0.6) return Math.round(avgProb * 0.65);
+      return Math.round(avgProb);
+    });
+
+    const temp = Math.round(primaryTemp);
+    const feelsLike = Math.round(primaryFeels);
+    const humidity = Math.round(blendedHumidity);
+    const wind = Math.round(primaryWind);
+
+    const currentPrecip = hourlyBlendedPrecip[0] ?? 0;
+    const peakPrecip = Math.max(...hourlyBlendedPrecip);
+
+    const normalizedHourly = {
+      time: hourly.time,
+      temperature_2m:
+        hourly.temperature_2m_best_match || hourly.temperature_2m,
+      weather_code:
+        hourly.weather_code_best_match || hourly.weather_code,
+    };
+
+    const { label } = getWeatherInfo(primaryCode);
 
     if (displayName) {
       cityInput.value = displayName;
@@ -438,17 +497,17 @@ async function fetchWeather(lat, lon, displayName) {
 
     humidityValEl.textContent = `${humidity}%`;
     windValEl.textContent = `${wind} km/h`;
-    precipValEl.textContent = `${peakPrecip}%`;
+    precipValEl.textContent = `${currentPrecip}%`;
 
     advisoryTextEl.textContent = getCommuteAdvisory(
       peakPrecip,
       wind,
       feelsLike,
-      current.weather_code
+      primaryCode
     );
 
-    renderHourlyForecast(hourly);
-    renderWeatherEffects(current.weather_code, temp);
+    renderHourlyForecast(normalizedHourly);
+    renderWeatherEffects(primaryCode, temp);
   } catch (error) {
     weatherDescEl.textContent = "Unable to load weather";
     advisoryTextEl.textContent = "Check your internet connection and try refreshing.";
@@ -488,17 +547,17 @@ async function getPlaceName(lat, lon) {
     const data = await response.json();
     const admin = data.localityInfo?.administrative || [];
 
-    const municipality = (
+    const municipality = cleanAdminName(
       admin.find((item) => item.adminLevel === 6)?.name ||
-      data.city ||
-      data.locality ||
-      ""
-    )
-      .replace(/\s+Town$/i, "")
-      .trim();
+        data.city ||
+        data.locality ||
+        ""
+    );
 
-    const province = admin.find((item) => item.adminLevel === 4)?.name || "";
-    const region = data.principalSubdivision || "";
+    const province = cleanAdminName(
+      admin.find((item) => item.adminLevel === 4)?.name || ""
+    );
+    const region = cleanAdminName(data.principalSubdivision || "");
 
     if (municipality && province && region && province !== region) {
       return `${municipality}, ${province}, ${region}`;
