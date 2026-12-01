@@ -1,0 +1,85 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Ledger — Budget and Expense Tracker</title>
+    <link rel="stylesheet" href="design.css">
+</head>
+
+<body>
+    <main class="container">
+        <header class="header">
+            <div>
+                <p class="eyebrow">Personal Finance</p>
+                <h1>Ledger</h1>
+            </div>
+            <form id="budget-form">
+                <input type="number" id="budget-input" placeholder="Monthly budget (₱)" min="0" step="any" />
+                <button type="submit">Set</button>
+            </form>
+        </header>
+
+        <section class="summary">
+            <div class="card">
+                <span>Balance</span>
+                <h2 id="balance">₱0.00</h2>
+            </div>
+            <div class="card">
+                <span>Income</span>
+                <h2 id="income">₱0.00</h2>
+            </div>
+            <div class="card">
+                <span>Expenses</span>
+                <h2 id="expenses">₱0.00</h2>
+            </div>
+        </section>
+
+        <section class="budget-progress card">
+            <div class="progress-header">
+                <span id="budget-status">Set a monthly budget to track spending</span>
+                <span id="budget-percent">0%</span>
+            </div>
+            <div class="progress-track">
+                <div id="progress-fill" class="progress-fill"></div>
+            </div>
+        </section>
+
+        <section class="workspace">
+            <form id="tx-form" class="card">
+                <h3>New Entry</h3>
+
+                <select id="type-input">
+                    <option value="expense">Expense</option>
+                    <option value="income">Income</option>
+                </select>
+
+                <input type="text" id="desc-input" placeholder="Description (e.g., Coffee)" required />
+                <input type="number" id="amount-input" placeholder="Amount (₱)" min="0.01" step="0.01" required />
+
+                <select id="category-input">
+                    <option value="Food">Food</option>
+                    <option value="Transport">Transport</option>
+                    <option value="School">School</option>
+                    <option value="Bills">Bills</option>
+                    <option value="Income">Income</option>
+                </select>
+
+                <button type="submit">Add</button>
+            </form>
+
+            <div class="card history-card">
+                <div class="history-header">
+                    <h3>History</h3>
+                    <button type="button" id="reset-btn" class="reset-btn">Reset</button>
+                </div>
+                <ul id="tx-list"></ul>
+            </div>
+        </section>
+    </main>
+
+    <script src="script.js"></script>
+</body>
+
+</html>

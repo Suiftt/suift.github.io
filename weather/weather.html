@@ -1,0 +1,161 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Weather Today — Live Weather & Commute Dashboard</title>
+    <link rel="stylesheet" href="style.css">
+</head>
+
+<body>
+    <div id="weather-fx" class="weather-fx" aria-hidden="true"></div>
+    <main class="container">
+        <header class="header">
+            <div>
+                <h1>Weather Today</h1>
+                <p class="subtitle">Live Weather</p>
+            </div>
+
+            <div class="location-box">
+                <form id="search-form" class="search-form" autocomplete="off">
+                    <div class="search-wrapper">
+                        <input type="text" id="city-input" value="New Washington, Aklan, Western Visayas" placeholder="Search town or city..." aria-label="Search town or city" />
+                        <ul id="suggestions-list" class="suggestions-list" role="listbox"></ul>
+                    </div>
+                </form>
+                <button type="button" id="geo-btn" class="geo-btn">
+                    <svg width="13" height="13" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                        <path d="M21 3L3 10.53v.98l6.84 2.65L12.48 21h.98L21 3z" />
+                    </svg>
+                    Use My Location
+                </button>
+            </div>
+        </header>
+
+        <section class="current-conditions">
+            <div class="card conditions-card">
+                <span class="label">Current Conditions</span>
+                <div class="temp-row">
+                    <h2 id="current-temp" class="main-temp">0°C</h2>
+                    <div class="temp-meta">
+                        <p id="feels-like">Feels like 0°C</p>
+                        <p id="weather-desc">Moderate Rain</p>
+                    </div>
+                </div>
+            </div>
+
+            <div id="advisory-card" class="advisory-card">
+                <div class="advisory-header">
+                    <span>Advisory</span>
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                        <path d="M1 21h22L12 2 1 21zm12-3h-2v-2h2v2zm0-4h-2v-4h2v4z" />
+                    </svg>
+                </div>
+                <p id="advisory-text">Pack an Umbrella, rain is likely during commute hours.</p>
+            </div>
+        </section>
+
+        <section class="metrics">
+            <div class="card metric-card">
+                <span class="label">Humidity</span>
+                <h3 id="humidity-val">0%</h3>
+            </div>
+            <div class="card metric-card">
+                <span class="label">Wind</span>
+                <h3 id="wind-val">0 km/h</h3>
+            </div>
+            <div class="card metric-card">
+                <span class="label">Precipitation</span>
+                <h3 id="precip-val">0%</h3>
+            </div>
+        </section>
+
+        <section class="card forecast">
+            <h3 class="forecast-title">For the next 8 Hours</h3>
+            <div id="hourly-grid" class="hourly-grid">
+                <div class="hour-item">
+                    <span class="hour-temp">0°</span>
+                    <svg width="34" height="34" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                        <path d="M20 16.2A4.5 4.5 0 0 0 17.5 8h-1.8A7 7 0 1 0 4 14.9" />
+                        <path d="M12 13v8" />
+                        <path d="M8 15v6" />
+                        <path d="M16 15v6" />
+                    </svg>
+                    <span class="hour-time">12NN</span>
+                </div>
+
+                <div class="hour-item">
+                    <span class="hour-temp">0°</span>
+                    <svg width="34" height="34" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                        <circle cx="12" cy="12" r="4" />
+                        <path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41" />
+                    </svg>
+                    <span class="hour-time">9AM</span>
+                </div>
+
+                <div class="hour-item">
+                    <span class="hour-temp">0°</span>
+                    <svg width="34" height="34" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                        <path d="M12 2v2" />
+                        <path d="m4.93 4.93 1.41 1.41" />
+                        <path d="M20 12h2" />
+                        <path d="m19.07 4.93-1.41 1.41" />
+                        <path d="M15.947 12.65a4 4 0 0 0-5.925-4.128" />
+                        <path d="M13 22H7a5 5 0 1 1 4.9-6H13a3 3 0 0 1 0 6Z" />
+                    </svg>
+                    <span class="hour-time">11AM</span>
+                </div>
+
+                <div class="hour-item">
+                    <span class="hour-temp">0°</span>
+                    <svg width="34" height="34" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                        <path d="M17.5 19H9a7 7 0 1 1 6.71-9h1.79a4.5 4.5 0 1 1 0 9Z" />
+                        <path d="m13 12-3 5h4l-3 5" />
+                    </svg>
+                    <span class="hour-time">10AM</span>
+                </div>
+
+                <div class="hour-item">
+                    <span class="hour-temp">0°</span>
+                    <svg width="34" height="34" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                        <path d="M17.5 19H9a7 7 0 1 1 6.71-9h1.79a4.5 4.5 0 1 1 0 9Z" />
+                        <path d="m13 12-3 5h4l-3 5" />
+                    </svg>
+                    <span class="hour-time">10AM</span>
+                </div>
+
+                <div class="hour-item">
+                    <span class="hour-temp">0°</span>
+                    <svg width="34" height="34" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                        <path d="M17.5 19H9a7 7 0 1 1 6.71-9h1.79a4.5 4.5 0 1 1 0 9Z" />
+                        <path d="m13 12-3 5h4l-3 5" />
+                    </svg>
+                    <span class="hour-time">10AM</span>
+                </div>
+
+                <div class="hour-item">
+                    <span class="hour-temp">0°</span>
+                    <svg width="34" height="34" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                        <path d="M17.5 19H9a7 7 0 1 1 6.71-9h1.79a4.5 4.5 0 1 1 0 9Z" />
+                        <path d="m13 12-3 5h4l-3 5" />
+                    </svg>
+                    <span class="hour-time">10AM</span>
+                </div>
+
+                <div class="hour-item">
+                    <span class="hour-temp">0°</span>
+                    <svg width="34" height="34" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                        <path d="M17.5 19H9a7 7 0 1 1 6.71-9h1.79a4.5 4.5 0 1 1 0 9Z" />
+                        <path d="m13 12-3 5h4l-3 5" />
+                    </svg>
+                    <span class="hour-time">10AM</span>
+                </div>
+            </div>
+        </section>
+    </main>
+
+    <script src="script.js"></script>
+</body>
+
+</html>
