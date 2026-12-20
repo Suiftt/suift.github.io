@@ -5,6 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>The Daily Caffeine</title>
   <link rel="stylesheet" href="Cafe.css" />
+  <script src="Cafe.js" defer></script>
 </head>
 <body>
   <header class="site-header">
@@ -50,7 +51,7 @@
         </div>
 
         <div class="menu-grid">
-          <article class="menu-card">
+          <article class="menu-card" tabindex="0" role="button" data-item="espresso">
             <div class="card-img-wrap">
               <img
                 src="https://images.unsplash.com/photo-1510591509098-f4fdc6d0ff04?auto=format&fit=crop&w=700&q=80"
@@ -67,7 +68,7 @@
             </div>
           </article>
 
-          <article class="menu-card">
+          <article class="menu-card" tabindex="0" role="button" data-item="cortado">
             <div class="card-img-wrap">
               <img
                 src="https://images.unsplash.com/photo-1534778101976-62847782c213?auto=format&fit=crop&w=700&q=80"
@@ -84,7 +85,7 @@
             </div>
           </article>
 
-          <article class="menu-card">
+          <article class="menu-card" tabindex="0" role="button" data-item="pourover">
             <div class="card-img-wrap">
               <img
                 src="https://images.unsplash.com/photo-1495474472287-4d71bcdd2085?auto=format&fit=crop&w=700&q=80"
@@ -101,7 +102,7 @@
             </div>
           </article>
 
-          <article class="menu-card">
+          <article class="menu-card" tabindex="0" role="button" data-item="croissant">
             <div class="card-img-wrap">
               <img
                 src="https://images.unsplash.com/photo-1555507036-ab1f4038808a?auto=format&fit=crop&w=700&q=80"
@@ -149,5 +150,24 @@
       <span>Crafted for calm mornings</span>
     </div>
   </footer>
+
+ 
+  <div class="modal-backdrop" id="productModal" aria-hidden="true">
+    <div class="modal-dialog" role="dialog" aria-modal="true" aria-labelledby="modalTitle">
+      <button class="modal-close" type="button" id="modalClose" aria-label="Close details">&times;</button>
+      <div class="modal-media">
+        <img id="modalImg" src="" alt="" />
+      </div>
+      <div class="modal-body">
+        <p class="eyebrow" id="modalCategory"></p>
+        <div class="card-title-row">
+          <h3 id="modalTitle"></h3>
+          <span class="price" id="modalPrice"></span>
+        </div>
+        <p class="modal-desc" id="modalDesc"></p>
+        <dl class="modal-meta" id="modalMeta"></dl>
+      </div>
+    </div>
+  </div>
 </body>
 </html>
